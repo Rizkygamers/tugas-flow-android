@@ -1,5 +1,13 @@
 package com.rizkygamers.tugasflow
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,9 +29,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -229,7 +239,17 @@ private fun WorkflowCanvasEditor(
     onBack: () -> Unit
 ) {
     val runningNodeId by vm.runningNodeId.collectAsState()
+    val runningEdgeId by vm.runningEdgeId.collectAsState()
+    val completedNodeIds by vm.completedNodeIds.collectAsState()
     val executionLogs by vm.executionLogs.collectAsState()
+
+    val edgePulseProgress = remember { Animatable(0f) }
+    LaunchedEffect(runningEdgeId) {
+        if (runningEdgeId != null) {
+            edgePulseProgress.snapTo(0f)
+            edgePulseProgress.animateTo(1f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+        }
+    }
 
     var pan by remember(workflow.id) { mutableStateOf(Offset(24f, 40f)) }
     var scale by remember(workflow.id) { mutableStateOf(0.85f) }
@@ -375,27 +395,49 @@ private fun WorkflowCanvasEditor(
                                 end.x, end.y
                             )
                         }
-                        val strokeColor = when (edge.fromPort) {
-                            "true" -> trueEdgeColor
-                            "false" -> falseEdgeColor
+                        val strokeColor = when {
+                            edge.id == runningEdgeId -> trueEdgeColor
+                            edge.fromPort == "true" -> trueEdgeColor
+                            edge.fromPort == "false" -> falseEdgeColor
                             else -> edgeColor
                         }
+                        val isActiveEdge = edge.id == runningEdgeId
                         drawPath(
                             path = path,
-                            color = strokeColor,
-                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                            color = if (isActiveEdge) strokeColor else strokeColor.copy(alpha = 0.78f),
+                            style = Stroke(
+                                width = if (isActiveEdge) 4.dp.toPx() else 2.6.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
                         )
                         drawCircle(color = strokeColor, radius = 4.5.dp.toPx(), center = end)
+                        if (isActiveEdge) {
+                            val pm = PathMeasure()
+                            pm.setPath(path, false)
+                            val pos = pm.getPosition(pm.length * edgePulseProgress.value)
+                            drawCircle(
+                                color = strokeColor.copy(alpha = 0.3f),
+                                radius = 11.dp.toPx(),
+                                center = pos
+                            )
+                            drawCircle(
+                                color = Color.White,
+                                radius = 5.5.dp.toPx(),
+                                center = pos
+                            )
+                        }
                     }
                 }
 
                 // Draw Node Cards
                 workflow.nodes.forEach { node ->
                     val isRunning = runningNodeId == node.id
+                    val isCompleted = node.id in completedNodeIds
                     val isConnectingTarget = connectingFrom != null && connectingFrom?.first != node.id
                     WorkflowNodeCard(
                         node = node,
                         isRunning = isRunning,
+                        isCompleted = isCompleted,
                         isConnectingTarget = isConnectingTarget,
                         onDrag = { dx, dy ->
                             vm.moveNode(workflow.id, node.id, dx / density.density, dy / density.density)
@@ -594,6 +636,7 @@ private fun WorkflowCanvasEditor(
 private fun WorkflowNodeCard(
     node: WorkflowNode,
     isRunning: Boolean,
+    isCompleted: Boolean,
     isConnectingTarget: Boolean,
     onDrag: (Float, Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -607,6 +650,36 @@ private fun WorkflowNodeCard(
     } else {
         RoundedCornerShape(18.dp)
     }
+
+    val nodeScale by animateFloatAsState(
+        targetValue = if (isRunning) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "nodeScale"
+    )
+    val cardElevation by animateDpAsState(
+        targetValue = if (isRunning) 10.dp else 2.dp,
+        animationSpec = tween(220),
+        label = "nodeElev"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isRunning -> MaterialTheme.colorScheme.primary
+            isCompleted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            isConnectingTarget -> MaterialTheme.colorScheme.tertiary
+            else -> MaterialTheme.colorScheme.outlineVariant
+        },
+        animationSpec = tween(220),
+        label = "nodeBorder"
+    )
+    val cardBg by animateColorAsState(
+        targetValue = when {
+            isRunning -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            isCompleted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = tween(220),
+        label = "nodeBg"
+    )
 
     val accentColor = when (node.category) {
         NodeCategory.TRIGGER -> MaterialTheme.colorScheme.primary
@@ -636,14 +709,11 @@ private fun WorkflowNodeCard(
             modifier = Modifier
                 .width(NODE_WIDTH)
                 .height(height)
+                .scale(nodeScale)
                 .clip(shape)
                 .border(
-                    width = if (isRunning || isConnectingTarget) 2.5.dp else 1.dp,
-                    color = when {
-                        isRunning -> MaterialTheme.colorScheme.primary
-                        isConnectingTarget -> MaterialTheme.colorScheme.tertiary
-                        else -> MaterialTheme.colorScheme.outlineVariant
-                    },
+                    width = if (isRunning || isConnectingTarget || isCompleted) 2.5.dp else 1.dp,
+                    color = borderColor,
                     shape = shape
                 )
                 .pointerInput(node.id) {
@@ -656,9 +726,8 @@ private fun WorkflowNodeCard(
                     )
                 }
                 .clickable(onClick = onClick),
-            color = if (isRunning) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = if (isRunning) 8.dp else 2.dp,
+            color = cardBg,
+            shadowElevation = cardElevation,
             shape = shape
         ) {
             Row(

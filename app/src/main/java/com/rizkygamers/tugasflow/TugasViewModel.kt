@@ -32,6 +32,12 @@ class TugasViewModel(application: Application) : AndroidViewModel(application) {
     private val _runningNodeId = MutableStateFlow<String?>(null)
     val runningNodeId: StateFlow<String?> = _runningNodeId.asStateFlow()
 
+    private val _runningEdgeId = MutableStateFlow<String?>(null)
+    val runningEdgeId: StateFlow<String?> = _runningEdgeId.asStateFlow()
+
+    private val _completedNodeIds = MutableStateFlow<Set<String>>(emptySet())
+    val completedNodeIds: StateFlow<Set<String>> = _completedNodeIds.asStateFlow()
+
     private val _executionLogs = MutableStateFlow<List<String>>(emptyList())
     val executionLogs: StateFlow<List<String>> = _executionLogs.asStateFlow()
 
@@ -299,6 +305,8 @@ class TugasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val logs = mutableListOf("Menjalankan \"${wf.name}\"...")
             _executionLogs.value = logs.toList()
+            _completedNodeIds.value = emptySet()
+            _runningEdgeId.value = null
             val activeTask = contextTask ?: _tasks.value.firstOrNull { !it.isDone } ?: _tasks.value.firstOrNull()
             val visited = mutableSetOf<String>()
             val queue = ArrayDeque<WorkflowNode>()
@@ -307,22 +315,30 @@ class TugasViewModel(application: Application) : AndroidViewModel(application) {
             while (queue.isNotEmpty()) {
                 val node = queue.removeFirst()
                 if (!visited.add(node.id)) continue
+                _runningEdgeId.value = null
                 _runningNodeId.value = node.id
-                delay(350)
+                delay(320)
 
                 val outPort = executeNode(node, activeTask, logs)
                 _executionLogs.value = logs.toList()
+                _completedNodeIds.value = _completedNodeIds.value + node.id
 
                 val nextEdges = wf.edges.filter {
                     it.fromNodeId == node.id && (outPort == null || it.fromPort == outPort)
                 }
-                nextEdges.forEach { edge ->
+                for (edge in nextEdges) {
+                    _runningNodeId.value = null
+                    _runningEdgeId.value = edge.id
+                    delay(240)
                     wf.nodes.find { it.id == edge.toNodeId }?.let { queue.add(it) }
                 }
             }
             _runningNodeId.value = null
+            _runningEdgeId.value = null
             logs.add("Selesai.")
             _executionLogs.value = logs.toList()
+            delay(800)
+            _completedNodeIds.value = emptySet()
         }
     }
 

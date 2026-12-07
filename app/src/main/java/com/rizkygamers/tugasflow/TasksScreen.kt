@@ -1,6 +1,15 @@
 package com.rizkygamers.tugasflow
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +26,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,6 +158,14 @@ fun TasksScreen(
             ) {
                 items(activeTasks, key = { it.id }) { task ->
                     TaskCard(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(220),
+                            fadeOutSpec = tween(180),
+                            placementSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ),
                         task = task,
                         workflowName = workflows.find { it.id == task.linkedWorkflowId }?.name,
                         onToggleDone = { vm.toggleTaskDone(task.id) },
@@ -182,6 +201,14 @@ fun TasksScreen(
                     if (showCompleted) {
                         items(doneTasks, key = { it.id }) { task ->
                             TaskCard(
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(220),
+                                    fadeOutSpec = tween(180),
+                                    placementSpec = spring(
+                                        dampingRatio = Spring.DampingRatioLowBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ),
                                 task = task,
                                 workflowName = workflows.find { it.id == task.linkedWorkflowId }?.name,
                                 onToggleDone = { vm.toggleTaskDone(task.id) },
@@ -242,6 +269,7 @@ fun TasksScreen(
 
 @Composable
 private fun TaskCard(
+    modifier: Modifier = Modifier,
     task: TaskItem,
     workflowName: String?,
     onToggleDone: () -> Unit,
@@ -249,14 +277,42 @@ private fun TaskCard(
     onClick: () -> Unit,
     onOpenWorkflow: () -> Unit
 ) {
-    val containerColor = if (task.isDone) {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
+    val containerColor by animateColorAsState(
+        targetValue = if (task.isDone) MaterialTheme.colorScheme.surfaceContainerLow
+        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = tween(260),
+        label = "taskBg"
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (task.isDone) 0.65f else 1f,
+        animationSpec = tween(260),
+        label = "taskAlpha"
+    )
+    val checkBg by animateColorAsState(
+        targetValue = if (task.isDone) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.surface,
+        animationSpec = tween(220),
+        label = "checkBg"
+    )
+    val checkBorder by animateColorAsState(
+        targetValue = if (task.isDone) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outline,
+        animationSpec = tween(220),
+        label = "checkBorder"
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (task.isDone) 1f else 0.96f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "checkScale"
+    )
+
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .alpha(contentAlpha)
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
         color = containerColor,
@@ -268,26 +324,28 @@ private fun TaskCard(
                 .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.Top
         ) {
-            // Circular MIUI-style checkbox
+            // Circular MIUI-style checkbox with bouncy animation
             Box(
                 modifier = Modifier
                     .padding(top = 2.dp)
                     .size(24.dp)
+                    .scale(checkScale)
                     .clip(CircleShape)
-                    .background(
-                        if (task.isDone) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surface
-                    )
-                    .border(
-                        width = 2.dp,
-                        color = if (task.isDone) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outline,
-                        shape = CircleShape
-                    )
+                    .background(checkBg)
+                    .border(width = 2.dp, color = checkBorder, shape = CircleShape)
                     .clickable(onClick = onToggleDone),
                 contentAlignment = Alignment.Center
             ) {
-                if (task.isDone) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = task.isDone,
+                    enter = scaleIn(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    ) + fadeIn(tween(150)),
+                    exit = scaleOut(tween(120)) + fadeOut(tween(120))
+                ) {
                     Icon(
                         Icons.Rounded.Check,
                         contentDescription = "Selesai",
